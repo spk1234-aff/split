@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="app-ver" content="2026-11-15a">
+<meta name="app-ver" content="2026-11-29a">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f5a54">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -302,6 +302,8 @@ function ticketHTML(s) {
         ${s.includeMe ? `<span class="mem me"><span class="av emoji">🙋</span>ฉัน</span>` : ''}
         ${!mem.length ? '<span class="hint">ยังไม่มีสมาชิก กด แก้ไข เพื่อเพิ่มคน</span>' : ''}
       </div>
+      ${(() => { const old = mem.reduce((t, pid) => t + overdue(pid, ymAdd(curYm, -1)).filter(x => x.s.id === s.id).length, 0);
+        return old ? `<button class="hint owe" data-act="tabPpl" style="border:0;background:none;padding:0;text-align:left;color:var(--red);cursor:pointer">⚠️ ค้างจากเดือนก่อน ${old} รายการ — ดูรายคน ›</button>` : ''; })()}
       ${mem.length && !done ? `<div class="row"><button class="btn" data-act="remind" data-id="${s.id}">📋 คัดลอกข้อความทวง</button></div>` : ''}
     </div>
   </div>`;
@@ -320,6 +322,7 @@ function renderPeople() {
         <div class="total" style="color:${owe ? 'var(--red)' : 'var(--green)'}">${owe ? `ค้าง ${money(owe)}` : 'ครบแล้ว ✓'}</div>
         <button class="editbtn" data-act="editPerson" data-id="${p.id}">✏️</button></div>
       ${thisMonth.length ? '' : '<div class="hint">ไม่ได้อยู่ในบริการไหนเดือนนี้</div>'}
+      ${owe ? `<div class="row"><button class="btn" style="padding:0 12px;font-size:19px" data-act="remindP" data-id="${p.id}">📋 ข้อความทวง ${esc(p.name)}</button></div>` : ''}
       ${thisMonth.map(s => { const paid = isPaid(curYm, s.id, p.id); const pay = db.payments[payId(curYm, s.id, p.id)];
         return `<div class="pline"><span class="dot" style="background:${s.color}"></span><span class="grow" style="min-width:0;line-height:1.15">${esc(s.emoji || '')} ${esc(s.name)}<br><span class="hint">${money(shareOf(s))} บาท${paid ? ` · จ่าย ${dShort(pay.paidAt)}` : ''}</span></span>
           <button class="btn ${paid ? '' : 'green'}" style="padding:0 12px;font-size:19px;${paid ? 'color:var(--green)' : ''}" data-act="toggle" data-sid="${s.id}" data-pid="${p.id}">${paid ? '✓ จ่ายแล้ว' : 'รับเงิน'}</button></div>`; }).join('')}
@@ -336,6 +339,8 @@ const ACTIONS = {
   editSvc: d => showServiceForm(d.id),
   editPerson: d => showPersonForm(d.id),
   remind: d => copyReminder(d.id),
+  remindP: d => copyPersonReminder(d.id),
+  tabPpl: () => { tab = 'ppl'; render(); },
 };
 
 function showServiceForm(id) {
@@ -441,6 +446,14 @@ async function copyReminder(sid) {
   catch (e) { openSheet(`<h3>ข้อความทวง</h3><textarea style="font-size:21px;min-height:220px;border:1.5px solid var(--line);border-radius:12px;padding:8px">${esc(text)}</textarea><button class="btn" onclick="document.getElementById('dlg').close()">ปิด</button>`); }
 }
 
+// ข้อความทวงรายคน: รวมทุกบริการทุกเดือนที่ค้าง
+async function copyPersonReminder(pid) {
+  const S = db.settings, od = overdue(pid, curYm), total = od.reduce((t, x) => t + shareOf(x.s), 0);
+  const text = `ค่าแอปที่ยังค้าง ${personName(pid)}\n${od.map(x => `• ${x.s.name} ${ymLabel(x.ym)} ${money(shareOf(x.s))} บาท`).join('\n')}\nรวม ${money(total)} บาท\n\nโอนเข้า ${S.bank}\nเลขที่บัญชี ${S.account}\nชื่อบัญชี ${S.accountName}`;
+  try { await navigator.clipboard.writeText(text); toast('คัดลอกข้อความแล้ว วางใน LINE ได้เลย'); }
+  catch (e) { openSheet(`<h3>ข้อความทวง</h3><textarea style="font-size:21px;min-height:220px;border:1.5px solid var(--line);border-radius:12px;padding:8px">${esc(text)}</textarea><button class="btn" onclick="document.getElementById('dlg').close()">ปิด</button>`); }
+}
+
 /* ---------- ตั้งค่า ---------- */
 function showSettings() {
   const S = db.settings;
@@ -523,7 +536,7 @@ function driveImg(id) {
 const SUITE = {
   'สอนพิเศษ': { cols: { students: 'students', sessions: 'sessions', invoices: 'invoices' }, set: 'settings' },
   'หาร': { cols: { people: 'split_people', services: 'split_services', payments: 'split_payments' }, set: 'split_settings' },
-  'วันนี้': { cols: { tasks: 'today_tasks', rules: 'today_rules', occ: 'today_occ', pa: 'today_pa' }, set: 'today_settings' },
+  'วันนี้': { cols: { tasks: 'today_tasks', rules: 'today_rules', occ: 'today_occ', pa: 'today_pa', works: 'today_works', wfiles: 'today_wfiles' }, set: 'today_settings' },
   'ปลูกเงิน': { cols: { months: 'plook_months' }, set: 'plook_settings', setKey: 'set' },
 };
 async function suiteRead(app) {
@@ -659,7 +672,8 @@ render(); showSync();
 document.fonts.ready.then(render);
 loadFirebase().catch(e => { console.warn(e); syncState = 'error'; showSync(); });
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
-document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+let lastYm = thisYm();
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (thisYm() !== lastYm) { if (curYm === lastYm) curYm = thisYm(); lastYm = thisYm(); } render(); });
 window.__split = { db, render, driveCall };
 </script>
 <script>
